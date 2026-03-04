@@ -8,7 +8,7 @@ import { useState, useCallback } from 'react';
 import type {
   ConversationRecord,
   MessageRecord,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   calculateTurnStats,
   calculateRewindImpact,

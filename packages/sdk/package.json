@@ -1,5 +1,5 @@
 {
-  "name": "@google/gemini-cli-sdk",
+  "name": "gemini_cli_private_sdk",
   "version": "0.33.0-nightly.20260228.1ca5c05d0",
   "description": "Gemini CLI SDK",
   "license": "Apache-2.0",
@@ -22,7 +22,7 @@
     "dist"
   ],
   "dependencies": {
-    "@google/gemini-cli-core": "file:../core",
+    "gemini_cli_private_core": "file:../core",
     "zod": "^3.23.8",
     "zod-to-json-schema": "^3.23.1"
   },

@@ -19,7 +19,7 @@ const { debugLogger, emitConsoleLog } = await vi.hoisted(async () => {
   return createMockDebugLogger({ stripAnsi: true });
 });
 
-vi.mock('@google/gemini-cli-core', () => ({
+vi.mock('gemini_cli_private_core', () => ({
   debugLogger,
 }));
 

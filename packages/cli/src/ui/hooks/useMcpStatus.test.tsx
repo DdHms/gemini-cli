@@ -13,7 +13,7 @@ import {
   type Config,
   CoreEvent,
   coreEvents,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 
 describe('useMcpStatus', () => {
   let mockConfig: Config;

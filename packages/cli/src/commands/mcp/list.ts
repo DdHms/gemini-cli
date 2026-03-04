@@ -7,14 +7,14 @@
 // File for 'gemini mcp list' command
 import type { CommandModule } from 'yargs';
 import { type MergedSettings, loadSettings } from '../../config/settings.js';
-import type { MCPServerConfig } from '@google/gemini-cli-core';
+import type { MCPServerConfig } from 'gemini_cli_private_core';
 import {
   MCPServerStatus,
   createTransport,
   debugLogger,
   applyAdminAllowlist,
   getAdminBlockedMcpServersMessage,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { ExtensionManager } from '../../config/extension-manager.js';
 import { requestConsentNonInteractive } from '../../config/extensions/consent.js';

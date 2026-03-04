@@ -24,14 +24,14 @@ import {
   exitAlternateScreen,
   enableLineWrapping,
   disableLineWrapping,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   cleanupTerminalOnExit,
   terminalCapabilityManager,
 } from '../utils/terminalCapabilityManager.js';
 
-vi.mock('@google/gemini-cli-core', async () => {
-  const actual = await vi.importActual('@google/gemini-cli-core');
+vi.mock('gemini_cli_private_core', async () => {
+  const actual = await vi.importActual('gemini_cli_private_core');
   return {
     ...actual,
     writeToStdout: vi.fn(),

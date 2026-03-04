@@ -14,7 +14,7 @@ import {
   getTruncatedCheckpointNames,
   performRestore,
   type ToolCallData,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   type CommandContext,
   type SlashCommand,

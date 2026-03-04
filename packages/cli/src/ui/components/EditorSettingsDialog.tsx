@@ -22,9 +22,9 @@ import {
   type EditorType,
   isEditorAvailable,
   EDITOR_DISPLAY_NAMES,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import { useKeypress } from '../hooks/useKeypress.js';
-import { coreEvents } from '@google/gemini-cli-core';
+import { coreEvents } from 'gemini_cli_private_core';
 
 interface EditorDialogProps {
   onSelect: (

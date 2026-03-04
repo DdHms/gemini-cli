@@ -12,7 +12,7 @@ import {
   Storage,
   TOOL_OUTPUTS_DIR,
   type Config,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import type { Settings, SessionRetentionSettings } from '../config/settings.js';
 import { getAllSessionFiles, type SessionFileEntry } from './sessionUtils.js';
 

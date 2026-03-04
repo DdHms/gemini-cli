@@ -20,7 +20,7 @@ import {
   findBigWordEndInLine,
 } from './text-buffer.js';
 import { cpLen, toCodePoints } from '../../utils/textUtils.js';
-import { assumeExhaustive } from '@google/gemini-cli-core';
+import { assumeExhaustive } from 'gemini_cli_private_core';
 
 export type VimAction = Extract<
   TextBufferAction,

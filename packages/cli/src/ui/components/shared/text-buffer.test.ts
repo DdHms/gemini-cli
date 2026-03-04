@@ -41,7 +41,7 @@ import {
   getTransformedImagePath,
 } from './text-buffer.js';
 import { cpLen } from '../../utils/textUtils.js';
-import { escapePath } from '@google/gemini-cli-core';
+import { escapePath } from 'gemini_cli_private_core';
 
 const defaultVisualLayout: VisualLayout = {
   visualLines: [''],

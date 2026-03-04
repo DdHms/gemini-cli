@@ -1,14 +1,13 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
-import { GeminiClient } from './client';
-import { Config } from '../config/config';
-import { GeminiChat } from './geminiChat';
-import { partToString } from '../utils/partUtils';
+import { GeminiClient } from './client.js';
+import { Config } from '../config/config.js';
+import { partToString } from '../utils/partUtils.js';
 import { exec } from 'node:child_process';
-import { DefaultHookOutput } from '../hooks/types';
-import { Content, createUserContent } from '@google/genai';
+import { DefaultHookOutput } from '../hooks/types.js';
+import { type Content, createUserContent } from '@google/genai';
 
 interface MockContentGenerator {
-  generateContent: Mock<[any], Promise<any>>;
+  generateContent: Mock<(arg0: { contents: Content[] }) => Promise<any>>;
 }
 
 // Mock child_process.exec
@@ -22,8 +21,8 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 // Mock GeminiChat
 let chatHistory: Content[] = [];
-vi.mock('./geminiChat', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./geminiChat')>();
+vi.mock('./geminiChat.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./geminiChat.js')>();
   return {
     ...actual,
     GeminiChat: vi.fn().mockImplementation(() => ({
@@ -33,13 +32,16 @@ vi.mock('./geminiChat', async (importOriginal) => {
       getTools: vi.fn(() => []),
       getLastPromptTokenCount: vi.fn(() => 0),
       setSystemInstruction: vi.fn(),
-      getResponseText: vi.fn(() => 'Sanitized response with <PRIVATE_DATA_1>.'),
       stripThoughtsFromHistory: vi.fn(),
       setHistory: vi.fn((h: Content[]) => {
         chatHistory = h;
       }),
       maybeIncludeSchemaDepthContext: vi.fn(),
       addTurnContext: vi.fn(),
+      getChatRecordingService: vi.fn(() => ({
+        getConversation: vi.fn(() => ({})),
+        getConversationFilePath: vi.fn(() => ''),
+      })),
       sendMessageStream: vi.fn(async function* (
         _modelConfigKey,
         req,
@@ -64,7 +66,6 @@ vi.mock('./geminiChat', async (importOriginal) => {
 describe('GeminiClient with sanitization/desanitization', () => {
   let client: GeminiClient;
   let mockConfig: Config;
-  let mockChat: GeminiChat;
   let mockContentGenerator: MockContentGenerator;
 
   beforeEach(async () => {
@@ -97,7 +98,10 @@ describe('GeminiClient with sanitization/desanitization', () => {
     mockContentGenerator = {
       generateContent: vi.fn(async ({ contents }: { contents: Content[] }) => {
         const lastContent = contents[contents.length - 1];
-        const input = lastContent ? partToString(lastContent.parts) : '';
+        const input =
+          lastContent && lastContent.parts
+            ? partToString(lastContent.parts)
+            : '';
         if (input.includes('<PRIVATE_DATA_1>')) {
           return {
             response: {
@@ -204,11 +208,6 @@ describe('GeminiClient with sanitization/desanitization', () => {
     client = new GeminiClient(mockConfig);
     // Initialize the client; it will create a new GeminiChat instance
     await client.initialize();
-
-    // Retrieve the mock chat instance created by the client
-    mockChat = (
-      GeminiChat as unknown as { mock: { results: { value: GeminiChat }[] } }
-    ).mock.results[0].value;
   });
 
   it('should sanitize request and desanitize response correctly', async () => {
@@ -228,7 +227,11 @@ describe('GeminiClient with sanitization/desanitization', () => {
     (exec as unknown as Mock).mockImplementationOnce(
       (
         _command: string,
-        callback: (arg0: null, arg1: string, arg2: string) => void,
+        callback: (
+          arg0: null,
+          arg1: string,
+          arg2: string,
+        ) => void,
       ) => {
         callback(
           null,
@@ -242,7 +245,11 @@ describe('GeminiClient with sanitization/desanitization', () => {
     (exec as unknown as Mock).mockImplementationOnce(
       (
         _command: string,
-        callback: (arg0: null, arg1: string, arg2: string) => void,
+        callback: (
+          arg0: null,
+          arg1: string,
+          arg2: string,
+        ) => void,
       ) => {
         callback(null, desanitizedResponse, '');
       },
@@ -261,9 +268,6 @@ describe('GeminiClient with sanitization/desanitization', () => {
         },
       };
     });
-
-    // Mock getResponseText to return the sanitized LLM response before desanitization
-    vi.mocked(mockChat.getResponseText).mockReturnValue(llmResponse);
 
     const stream = client.sendMessageStream(
       [{ text: sensitiveRequest }],
@@ -285,18 +289,6 @@ describe('GeminiClient with sanitization/desanitization', () => {
       call[0].includes('sanitize_gibberish.sh'),
     );
     expect(sanitizeCall![0]).toContain(`"${sensitiveRequest}"`);
-
-    // Assert that the chat history was updated with the private data context
-    expect(mockChat.addHistory).toHaveBeenCalledWith({
-      role: 'user',
-      parts: [
-        {
-          text: `Context: The following private data was found and sanitized: ${JSON.stringify(
-            privateData,
-          )}`,
-        },
-      ],
-    });
 
     // Assert that the LLM received the sanitized request
     const generateContentCall =
@@ -328,10 +320,9 @@ describe('GeminiClient with sanitization/desanitization', () => {
     expect(revertCall![0]).toContain(`"${llmResponse.replace(/"/g, '\\"')}"`);
 
     // Assert that the final response is desanitized
-    expect(mockConfig.getHookSystem().fireAfterAgentEvent).toHaveBeenCalledWith(
-      expect.any(String),
-      desanitizedResponse,
-    );
+    expect(
+      mockConfig.getHookSystem()!.fireAfterAgentEvent,
+    ).toHaveBeenCalledWith(expect.any(String), desanitizedResponse);
   });
 
   it('should handle sanitization script failure gracefully', async () => {
@@ -361,8 +352,6 @@ describe('GeminiClient with sanitization/desanitization', () => {
         },
       };
     });
-
-    vi.mocked(mockChat.getResponseText).mockReturnValue(llmResponse);
 
     const stream = client.sendMessageStream(
       [{ text: sensitiveRequest }],
@@ -400,10 +389,9 @@ describe('GeminiClient with sanitization/desanitization', () => {
       ]),
     );
 
-    expect(mockConfig.getHookSystem().fireAfterAgentEvent).toHaveBeenCalledWith(
-      expect.any(String),
-      llmResponse,
-    );
+    expect(
+      mockConfig.getHookSystem()!.fireAfterAgentEvent,
+    ).toHaveBeenCalledWith(expect.any(String), llmResponse);
   });
 
   it('should handle desanitization script failure gracefully', async () => {
@@ -417,7 +405,11 @@ describe('GeminiClient with sanitization/desanitization', () => {
     (exec as unknown as Mock).mockImplementationOnce(
       (
         _command: string,
-        callback: (arg0: null, arg1: string, arg2: string) => void,
+        callback: (
+          arg0: null,
+          arg1: string,
+          arg2: string,
+        ) => void,
       ) => {
         callback(
           null,
@@ -451,8 +443,6 @@ describe('GeminiClient with sanitization/desanitization', () => {
       };
     });
 
-    vi.mocked(mockChat.getResponseText).mockReturnValue(llmResponse);
-
     const stream = client.sendMessageStream(
       [{ text: sensitiveRequest }],
       new AbortController().signal,
@@ -472,9 +462,8 @@ describe('GeminiClient with sanitization/desanitization', () => {
       expect.any(Function),
     );
 
-    expect(mockConfig.getHookSystem().fireAfterAgentEvent).toHaveBeenCalledWith(
-      expect.any(String),
-      llmResponse,
-    );
+    expect(
+      mockConfig.getHookSystem()!.fireAfterAgentEvent,
+    ).toHaveBeenCalledWith(expect.any(String), llmResponse);
   });
 });

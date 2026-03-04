@@ -13,7 +13,7 @@ import {
   disableModifyOtherKeys,
   enableBracketedPasteMode,
   disableBracketedPasteMode,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import { parseColor } from '../themes/color-utils.js';
 
 export type TerminalBackgroundColor = string | undefined;

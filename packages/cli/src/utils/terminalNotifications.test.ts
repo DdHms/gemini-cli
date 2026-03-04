@@ -18,7 +18,7 @@ const debugLogger = vi.hoisted(() => ({
   debug: vi.fn(),
 }));
 
-vi.mock('@google/gemini-cli-core', () => ({
+vi.mock('gemini_cli_private_core', () => ({
   writeToStdout,
   debugLogger,
 }));

@@ -10,7 +10,7 @@ import {
   writeToStderr,
   writeToStdout,
   type Config,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   formatRelativeTime,
   SessionSelector,

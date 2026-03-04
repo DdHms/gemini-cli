@@ -11,7 +11,7 @@ import {
   debugLogger,
   processSingleFileContent,
   partToString,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import { MessageType } from '../types.js';
 import * as path from 'node:path';
 

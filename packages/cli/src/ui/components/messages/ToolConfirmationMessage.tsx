@@ -17,7 +17,7 @@ import {
   type EditorType,
   hasRedirection,
   debugLogger,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import type { RadioSelectItem } from '../shared/RadioButtonSelect.js';
 import { useToolActions } from '../../contexts/ToolActionsContext.js';
 import { RadioButtonSelect } from '../shared/RadioButtonSelect.js';

@@ -63,7 +63,7 @@ const external = [
   '@lydell/node-pty-win32-arm64',
   '@lydell/node-pty-win32-x64',
   'keytar',
-  '@google/gemini-cli-devtools',
+  'gemini_cli_private_devtools',
 ];
 
 const baseConfig = {
@@ -85,7 +85,7 @@ const cliConfig = {
     js: `const require = (await import('node:module')).createRequire(import.meta.url); globalThis.__filename = (await import('node:url')).fileURLToPath(import.meta.url); globalThis.__dirname = (await import('node:path')).dirname(globalThis.__filename);`,
   },
   entryPoints: ['packages/cli/index.ts'],
-  outfile: 'bundle/gemini.js',
+  outfile: 'bundle/private_gemini.js',
   define: {
     'process.env.CLI_VERSION': JSON.stringify(pkg.version),
   },

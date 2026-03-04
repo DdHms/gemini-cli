@@ -14,7 +14,7 @@ import { formatDuration } from '../utils/formatters.js';
 import {
   UserAccountManager,
   getG1CreditBalance,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   type CommandContext,
   type SlashCommand,

@@ -11,8 +11,8 @@ import {
   resolvePathCompletions,
   scanPathExecutables,
 } from './useShellCompletion.js';
-import type { FileSystemStructure } from '@google/gemini-cli-test-utils';
-import { createTmpDir, cleanupTmpDir } from '@google/gemini-cli-test-utils';
+import type { FileSystemStructure } from 'gemini_cli_private_test_utils';
+import { createTmpDir, cleanupTmpDir } from 'gemini_cli_private_test_utils';
 
 describe('useShellCompletion utilities', () => {
   describe('getTokenAtCursor', () => {

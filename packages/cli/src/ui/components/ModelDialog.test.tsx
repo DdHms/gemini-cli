@@ -20,16 +20,16 @@ import {
   PREVIEW_GEMINI_3_1_CUSTOM_TOOLS_MODEL,
   PREVIEW_GEMINI_FLASH_MODEL,
   AuthType,
-} from '@google/gemini-cli-core';
-import type { Config, ModelSlashCommandEvent } from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
+import type { Config, ModelSlashCommandEvent } from 'gemini_cli_private_core';
 
 // Mock dependencies
 const mockGetDisplayString = vi.fn();
 const mockLogModelSlashCommand = vi.fn();
 const mockModelSlashCommandEvent = vi.fn();
 
-vi.mock('@google/gemini-cli-core', async () => {
-  const actual = await vi.importActual('@google/gemini-cli-core');
+vi.mock('gemini_cli_private_core', async () => {
+  const actual = await vi.importActual('gemini_cli_private_core');
   return {
     ...actual,
     getDisplayString: (val: string) => mockGetDisplayString(val),

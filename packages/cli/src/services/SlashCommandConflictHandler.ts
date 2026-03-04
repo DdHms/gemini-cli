@@ -8,7 +8,7 @@ import {
   coreEvents,
   CoreEvent,
   type SlashCommandConflictsPayload,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 
 export class SlashCommandConflictHandler {
   private notifiedConflicts = new Set<string>();

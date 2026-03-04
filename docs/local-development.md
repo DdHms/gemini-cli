@@ -91,8 +91,8 @@ span.
 Here is a basic example:
 
 ```typescript
-import { runInDevTraceSpan } from '@google/gemini-cli-core';
-import { GeminiCliOperation } from '@google/gemini-cli-core/lib/telemetry/constants.js';
+import { runInDevTraceSpan } from 'gemini_cli_private_core';
+import { GeminiCliOperation } from 'gemini_cli_private_core/lib/telemetry/constants.js';
 
 await runInDevTraceSpan(
   {

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { CoreToolCallStatus } from '@google/gemini-cli-core';
+import { CoreToolCallStatus } from 'gemini_cli_private_core';
 import {
   type HistoryItemToolGroup,
   type HistoryItemWithoutId,

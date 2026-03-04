@@ -9,7 +9,7 @@ import {
   getToolCallDataSchema,
   isNodeError,
   performRestore,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type {

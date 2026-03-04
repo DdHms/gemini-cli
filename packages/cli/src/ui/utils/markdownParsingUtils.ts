@@ -11,7 +11,7 @@ import {
   INK_NAME_TO_HEX_MAP,
 } from '../themes/color-utils.js';
 import { theme } from '../semantic-colors.js';
-import { debugLogger } from '@google/gemini-cli-core';
+import { debugLogger } from 'gemini_cli_private_core';
 
 // Constants for Markdown parsing
 const BOLD_MARKER_LENGTH = 2; // For "**"

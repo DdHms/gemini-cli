@@ -11,8 +11,8 @@ import {
   shutdownTelemetry,
   isTelemetrySdkInitialized,
   ExitCodes,
-} from '@google/gemini-cli-core';
-import type { Config } from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
+import type { Config } from 'gemini_cli_private_core';
 
 const cleanupFunctions: Array<(() => void) | (() => Promise<void>)> = [];
 const syncCleanupFunctions: Array<() => void> = [];

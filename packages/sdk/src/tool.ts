@@ -13,7 +13,7 @@ import {
   type ToolInvocation,
   Kind,
   type MessageBus,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import type { SessionContext } from './types.js';
 
 export { z };
