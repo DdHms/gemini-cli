@@ -18,7 +18,7 @@ import {
   type PolicyUpdateConfirmationRequest,
   writeToStderr,
   debugLogger,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import { type Settings } from './settings.js';
 
 /**

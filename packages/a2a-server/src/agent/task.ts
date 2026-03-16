@@ -30,7 +30,7 @@ import {
   type AnsiOutput,
   EDIT_TOOL_NAMES,
   processRestorableToolCalls,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   type ExecutionEventBus,
   type RequestContext,

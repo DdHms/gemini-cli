@@ -9,8 +9,8 @@ import { useState } from 'react';
 import { renderHook } from '../../test-utils/render.js';
 import { waitFor } from '../../test-utils/async.js';
 import { useAtCompletion } from './useAtCompletion.js';
-import type { Config, AgentDefinition } from '@google/gemini-cli-core';
-import { createTmpDir, cleanupTmpDir } from '@google/gemini-cli-test-utils';
+import type { Config, AgentDefinition } from 'gemini_cli_private_core';
+import { createTmpDir, cleanupTmpDir } from 'gemini_cli_private_test_utils';
 import type { Suggestion } from '../components/SuggestionsDisplay.js';
 import { CommandKind } from '../commands/types.js';
 

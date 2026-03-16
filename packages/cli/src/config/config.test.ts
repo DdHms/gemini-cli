@@ -19,14 +19,14 @@ import {
   debugLogger,
   ApprovalMode,
   type MCPServerConfig,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import { loadCliConfig, parseArguments, type CliArgs } from './config.js';
 import {
   type Settings,
   type MergedSettings,
   createTestMergedSettings,
 } from './settings.js';
-import * as ServerConfig from '@google/gemini-cli-core';
+import * as ServerConfig from 'gemini_cli_private_core';
 
 import { isWorkspaceTrusted } from './trustedFolders.js';
 import { ExtensionManager } from './extension-manager.js';
@@ -96,9 +96,9 @@ vi.mock('read-package-up', () => ({
   ),
 }));
 
-vi.mock('@google/gemini-cli-core', async () => {
+vi.mock('gemini_cli_private_core', async () => {
   const actualServer = await vi.importActual<typeof ServerConfig>(
-    '@google/gemini-cli-core',
+    'gemini_cli_private_core',
   );
   return {
     ...actualServer,

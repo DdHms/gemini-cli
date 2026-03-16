@@ -12,7 +12,7 @@ import {
   type Config,
   UserAccountManager,
   AuthType,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 
 interface UserIdentityProps {
   config: Config;

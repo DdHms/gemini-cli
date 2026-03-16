@@ -10,7 +10,7 @@ import {
   ApprovalMode,
   checkExhaustive,
   CoreToolCallStatus,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import { LoadingIndicator } from './LoadingIndicator.js';
 import { StatusDisplay } from './StatusDisplay.js';
 import { ToastDisplay, shouldShowToast } from './ToastDisplay.js';

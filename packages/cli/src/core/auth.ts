@@ -10,7 +10,7 @@ import {
   getErrorMessage,
   ValidationRequiredError,
   isAccountSuspendedError,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 
 import type { AccountSuspensionInfo } from '../ui/contexts/UIStateContext.js';
 

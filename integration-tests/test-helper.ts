@@ -4,5 +4,5 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-export * from '@google/gemini-cli-test-utils';
-export { normalizePath } from '@google/gemini-cli-test-utils';
+export * from 'gemini_cli_private_test_utils';
+export { normalizePath } from 'gemini_cli_private_test_utils';

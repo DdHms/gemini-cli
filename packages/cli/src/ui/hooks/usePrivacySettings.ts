@@ -11,7 +11,7 @@ import {
   UserTierId,
   getCodeAssistServer,
   debugLogger,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 
 export interface PrivacyState {
   isLoading: boolean;

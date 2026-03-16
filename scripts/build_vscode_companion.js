@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '..');
 
-execSync('npm --workspace=gemini-cli-vscode-ide-companion run package', {
+execSync('npm --workspace=gemini_cli_private_vscode_ide_companion run package', {
   stdio: 'inherit',
   cwd: root,
 });

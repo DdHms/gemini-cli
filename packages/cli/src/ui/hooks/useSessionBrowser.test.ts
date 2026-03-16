@@ -19,11 +19,11 @@ import {
   type ConversationRecord,
   type MessageRecord,
   CoreToolCallStatus,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   coreEvents,
   convertSessionToClientHistory,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 
 // Mock modules
 vi.mock('fs/promises');

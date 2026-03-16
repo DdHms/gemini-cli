@@ -9,7 +9,7 @@ import {
   listMemoryFiles,
   refreshMemory,
   showMemory,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import type {
   Command,
   CommandContext,

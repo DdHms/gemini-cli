@@ -13,7 +13,7 @@ import {
   spawnAsync,
   escapePath,
   Storage,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 
 /**
  * Supported image file extensions based on Gemini API.

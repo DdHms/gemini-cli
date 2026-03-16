@@ -26,7 +26,7 @@ import type {
   EditorType,
   AnyToolInvocation,
   SpanMetadata,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   CoreToolCallStatus,
   ApprovalMode,
@@ -42,7 +42,7 @@ import {
   MCPDiscoveryState,
   GeminiCliOperation,
   getPlanModeExitMessage,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import type { Part, PartListUnion } from '@google/genai';
 import type { UseHistoryManagerReturn } from './useHistoryManager.js';
 import type { SlashCommandProcessorResult } from '../types.js';
@@ -116,7 +116,7 @@ const mockRunInDevTraceSpan = vi.hoisted(() =>
   }),
 );
 
-vi.mock('@google/gemini-cli-core', async (importOriginal) => {
+vi.mock('gemini_cli_private_core', async (importOriginal) => {
   const actualCoreModule = (await importOriginal()) as any;
   return {
     ...actualCoreModule,

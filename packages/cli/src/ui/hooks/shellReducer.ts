@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { AnsiOutput } from '@google/gemini-cli-core';
+import type { AnsiOutput } from 'gemini_cli_private_core';
 
 export interface BackgroundShell {
   pid: number;

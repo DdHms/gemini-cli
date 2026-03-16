@@ -17,16 +17,16 @@ import {
   validatePlanContent,
   processSingleFileContent,
   type FileSystemService,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import * as fs from 'node:fs';
 
 vi.mock('../utils/editorUtils.js', () => ({
   openFileInEditor: vi.fn(),
 }));
 
-vi.mock('@google/gemini-cli-core', async (importOriginal) => {
+vi.mock('gemini_cli_private_core', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@google/gemini-cli-core')>();
+    await importOriginal<typeof import('gemini_cli_private_core')>();
   return {
     ...actual,
     validatePlanPath: vi.fn(async () => null),
@@ -168,7 +168,7 @@ Implement a comprehensive authentication system with multiple providers.
             writeTextFile: vi.fn(),
           }),
           getUseAlternateBuffer: () => options?.useAlternateBuffer ?? true,
-        } as unknown as import('@google/gemini-cli-core').Config,
+        } as unknown as import('gemini_cli_private_core').Config,
       },
     );
 
@@ -445,7 +445,7 @@ Implement a comprehensive authentication system with multiple providers.
                 writeTextFile: vi.fn(),
               }),
               getUseAlternateBuffer: () => useAlternateBuffer ?? true,
-            } as unknown as import('@google/gemini-cli-core').Config,
+            } as unknown as import('gemini_cli_private_core').Config,
           },
         );
 

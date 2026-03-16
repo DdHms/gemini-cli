@@ -11,7 +11,7 @@ import {
   setDeferredCommand,
   type DeferredCommand,
 } from './deferred.js';
-import { ExitCodes } from '@google/gemini-cli-core';
+import { ExitCodes } from 'gemini_cli_private_core';
 import type { ArgumentsCamelCase, CommandModule } from 'yargs';
 import { createMockSettings } from './test-utils/settings.js';
 import type { MockInstance } from 'vitest';
@@ -23,8 +23,8 @@ const { mockRunExitCleanup, mockCoreEvents } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@google/gemini-cli-core', async () => {
-  const actual = await vi.importActual('@google/gemini-cli-core');
+vi.mock('gemini_cli_private_core', async () => {
+  const actual = await vi.importActual('gemini_cli_private_core');
   return {
     ...actual,
     coreEvents: mockCoreEvents,

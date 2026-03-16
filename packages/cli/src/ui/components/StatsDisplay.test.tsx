@@ -12,7 +12,7 @@ import type { SessionMetrics } from '../contexts/SessionContext.js';
 import {
   ToolCallDecision,
   type RetrieveUserQuotaResponse,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 
 // Mock the context to provide controlled data for testing
 vi.mock('../contexts/SessionContext.js', async (importOriginal) => {

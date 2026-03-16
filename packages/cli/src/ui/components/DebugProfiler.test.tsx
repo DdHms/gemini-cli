@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { appEvents, AppEvent } from '../../utils/events.js';
-import { coreEvents } from '@google/gemini-cli-core';
+import { coreEvents } from 'gemini_cli_private_core';
 import {
   profiler,
   DebugProfiler,

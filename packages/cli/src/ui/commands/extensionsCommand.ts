@@ -8,7 +8,7 @@ import {
   debugLogger,
   listExtensions,
   type ExtensionInstallMetadata,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import type { ExtensionUpdateInfo } from '../../config/extension.js';
 import { getErrorMessage } from '../../utils/errors.js';
 import {

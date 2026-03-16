@@ -73,7 +73,7 @@ import {
   ValidationCancelledError,
   ValidationRequiredError,
   type AdminControlsSettings,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   initializeApp,
   type InitializationResult,

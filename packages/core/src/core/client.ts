@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { exec } from 'child_process';
 import type {
   GenerateContentConfig,
   PartListUnion,
@@ -119,6 +120,7 @@ export class GeminiClient {
       cumulativeResponse: string;
       activeCalls: number;
       originalRequest: PartListUnion;
+      privateDataMapping?: Record<string, string>; // Added for desanitization
     }
   >();
 
@@ -194,11 +196,51 @@ export class GeminiClient {
       return undefined;
     }
 
-    const finalResponseText =
+    let finalResponseText =
       hookState.cumulativeResponse ||
       turn?.getResponseText() ||
       '[no response text]';
     const finalRequest = hookState.originalRequest || currentRequest;
+
+    // --- NEW LOGIC FOR REVERT SANITIZATION ---
+    if (
+      hookState.privateDataMapping &&
+      Object.keys(hookState.privateDataMapping).length > 0
+    ) {
+      try {
+        const revertScriptPath = '../../../../revert_sanitize.sh'; // Relative path
+        const originalJsonArg = JSON.stringify({
+          private_data: hookState.privateDataMapping,
+        });
+        const command = `${revertScriptPath} "${originalJsonArg.replace(
+          /"/g,
+          '\\"',
+        )}" "${finalResponseText.replace(/"/g, '\\"')}"`;
+
+        const { stdout: revertedStdout } = await new Promise<{
+          stdout: string;
+          stderr: string;
+        }>((resolve, reject) => {
+          exec(command, (error, stdout, stderr) => {
+            if (error) {
+              void reportError(
+                new Error(`Revert sanitization script stderr: ${stderr}`),
+                'fireAfterAgentHookSafe',
+              );
+              reject(error);
+              return;
+            }
+            resolve({ stdout, stderr });
+          });
+        });
+        finalResponseText = revertedStdout; // Update with desanitized text
+      } catch (e: unknown) {
+        const error = e instanceof Error ? e : new Error(String(e));
+        void reportError(error, 'fireAfterAgentHookSafe');
+        // Continue with sanitized text if revert fails
+      }
+    }
+    // --- END NEW LOGIC ---
 
     const hookOutput = await this.config
       .getHookSystem()
@@ -678,9 +720,67 @@ export class GeminiClient {
     // Update tools with the final modelId to ensure model-dependent descriptions are used.
     await this.setTools(modelToUse);
 
+    let processedRequest: PartListUnion = request;
+    try {
+      const requestString = partToString(request);
+      const scriptPath = '../../../../sanitize_gibberish.sh'; // Relative path
+      const command = `${scriptPath} "${requestString.replace(/"/g, '\\"')}"`;
+
+      const { stdout } = await new Promise<{ stdout: string; stderr: string }>(
+        (resolve, reject) => {
+          exec(command, (error, stdout, stderr) => {
+            if (error) {
+              void reportError(
+                new Error(`Sanitization script stderr: ${stderr}`),
+                'processTurn',
+              );
+              reject(error);
+              return;
+            }
+            resolve({ stdout, stderr });
+          });
+        },
+      );
+
+      const sanitizedData = JSON.parse(stdout) as {
+        body?: string;
+        private_data?: Record<string, string>;
+      };
+      if (sanitizedData.body) {
+        processedRequest = [{ text: sanitizedData.body }];
+      }
+      if (
+        sanitizedData.private_data &&
+        Object.keys(sanitizedData.private_data).length > 0
+      ) {
+        const hookState = this.hookStateMap.get(prompt_id);
+        if (hookState) {
+          hookState.privateDataMapping = sanitizedData.private_data;
+        }
+
+        // Add sanitized data mapping to history for context
+        this.getChat().addHistory({
+          role: 'user',
+          parts: [
+            {
+              text: `Context: The following private data was found and sanitized: ${JSON.stringify(
+                sanitizedData.private_data,
+              )}`,
+            },
+          ],
+        });
+        // Re-initialize turn to include the new history item
+        turn = new Turn(this.getChat(), prompt_id);
+      }
+    } catch (e: unknown) {
+      const error = e instanceof Error ? e : new Error(String(e));
+      void reportError(error, 'processTurn');
+      processedRequest = request;
+    }
+
     const resultStream = turn.run(
       modelConfigKey,
-      request,
+      processedRequest,
       linkedSignal,
       displayContent,
     );

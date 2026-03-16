@@ -7,7 +7,7 @@
 import type React from 'react';
 import { Box, Text } from 'ink';
 import { theme } from '../semantic-colors.js';
-import { ApprovalMode } from '@google/gemini-cli-core';
+import { ApprovalMode } from 'gemini_cli_private_core';
 
 interface ApprovalModeIndicatorProps {
   approvalMode: ApprovalMode;

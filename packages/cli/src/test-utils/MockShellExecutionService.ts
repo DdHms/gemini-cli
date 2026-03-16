@@ -10,7 +10,7 @@ import type {
   ShellExecutionResult,
   ShellOutputEvent,
   ShellExecutionConfig,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 
 export interface MockShellCommand {
   command: string | RegExp;

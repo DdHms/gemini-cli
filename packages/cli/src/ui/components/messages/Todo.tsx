@@ -5,7 +5,7 @@
  */
 
 import type React from 'react';
-import { type TodoList } from '@google/gemini-cli-core';
+import { type TodoList } from 'gemini_cli_private_core';
 import { useUIState } from '../../contexts/UIStateContext.js';
 import { useMemo } from 'react';
 import type { HistoryItemToolGroup } from '../../types.js';

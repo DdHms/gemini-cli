@@ -32,9 +32,9 @@ async function main() {
     })
     .option('cli-package-name', {
       description:
-        'fully qualified package name with scope (e.g @google/gemini-cli)',
+        'fully qualified package name with scope (e.g gemini_cli_private)',
       string: true,
-      default: '@google/gemini-cli',
+      default: 'gemini_cli_private',
     })
     .option('dry-run', {
       description: 'Whether to run in dry-run mode.',

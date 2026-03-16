@@ -11,7 +11,7 @@ import type {
   ToolCallConfirmationDetails,
   FilterFilesOptions,
   ConversationRecord,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import {
   CoreToolCallStatus,
   AuthType,
@@ -39,7 +39,7 @@ import {
   ApprovalMode,
   getVersion,
   convertSessionToClientHistory,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import * as acp from '@agentclientprotocol/sdk';
 import { AcpFileSystemService } from './fileSystemService.js';
 import { getAcpErrorMessage } from './acpErrors.js';

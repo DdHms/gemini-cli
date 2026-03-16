@@ -18,9 +18,9 @@ More information can be found about these systems in the
 
 | Package    | `prod` (Wombat Dressing Room) | `dev` (Github Private NPM Repo)           |
 | ---------- | ----------------------------- | ----------------------------------------- |
-| CLI        | @google/gemini-cli            | @google-gemini/gemini-cli                 |
-| Core       | @google/gemini-cli-core       | @google-gemini/gemini-cli-core A2A Server |
-| A2A Server | @google/gemini-cli-a2a-server | @google-gemini/gemini-cli-a2a-server      |
+| CLI        | gemini_cli_private            | @google-gemini/gemini-cli                 |
+| Core       | gemini_cli_private_core       | @google-gemini/gemini-cli-core A2A Server |
+| A2A Server | gemini_cli_private-a2a-server | @google-gemini/gemini-cli-a2a-server      |
 
 ## Release cadence and tags
 
@@ -44,7 +44,7 @@ These releases will not have been fully vetted and may contain regressions or
 other outstanding issues. Please help us test and install with `preview` tag.
 
 ```bash
-npm install -g @google/gemini-cli@preview
+npm install -g gemini_cli_private@preview
 ```
 
 ### Stable
@@ -53,7 +53,7 @@ This will be the full promotion of last week's release + any bug fixes and
 validations. Use `latest` tag.
 
 ```bash
-npm install -g @google/gemini-cli@latest
+npm install -g gemini_cli_private@latest
 ```
 
 ### Nightly
@@ -63,7 +63,7 @@ npm install -g @google/gemini-cli@latest
   there are pending validations and issues. Use `nightly` tag.
 
 ```bash
-npm install -g @google/gemini-cli@nightly
+npm install -g gemini_cli_private@nightly
 ```
 
 ## Weekly release promotion
@@ -374,12 +374,12 @@ packages are working as expected. This can be done by installing the packages
 locally and running a set of tests to ensure that they are functioning
 correctly.
 
-- `npx -y @google/gemini-cli@latest --version` to validate the push worked as
+- `npx -y gemini_cli_private@latest --version` to validate the push worked as
   expected if you were not doing a rc or dev tag
-- `npx -y @google/gemini-cli@<release tag> --version` to validate the tag pushed
+- `npx -y gemini_cli_private@<release tag> --version` to validate the tag pushed
   appropriately
 - _This is destructive locally_
-  `npm uninstall @google/gemini-cli && npm uninstall -g @google/gemini-cli && npm cache clean --force &&  npm install @google/gemini-cli@<version>`
+  `npm uninstall gemini_cli_private && npm uninstall -g gemini_cli_private && npm cache clean --force &&  npm install gemini_cli_private@<version>`
 - Smoke testing a basic run through of exercising a few llm commands and tools
   is recommended to ensure that the packages are working as expected. We'll
   codify this more in the future.
@@ -457,10 +457,10 @@ Here are the key stages:
 **Stage 3: Publishing standard packages to NPM**
 
 - **What happens:** The `npm publish` command is run for the
-  `@google/gemini-cli-core` and `@google/gemini-cli` packages.
+  `gemini_cli_private_core` and `gemini_cli_private` packages.
 - **Why:** This publishes them as standard Node.js packages. Users installing
-  via `npm install -g @google/gemini-cli` will download these packages, and
-  `npm` will handle installing the `@google/gemini-cli-core` dependency
+  via `npm install -g gemini_cli_private` will download these packages, and
+  `npm` will handle installing the `gemini_cli_private_core` dependency
   automatically. The code in these packages is not bundled into a single file.
 
 **Stage 4: Assembling and creating the GitHub release asset**
@@ -503,7 +503,7 @@ executable that enables `npx` usage directly from the GitHub repository.
 
 - **NPM:** Publishes standard, un-bundled Node.js packages. The primary artifact
   is the code in `packages/cli/dist`, which depends on
-  `@google/gemini-cli-core`.
+  `gemini_cli_private_core`.
 - **GitHub release:** Publishes a single, bundled `gemini.js` file that contains
   all dependencies, for easy execution via `npx`.
 

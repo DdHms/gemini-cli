@@ -13,7 +13,7 @@ import {
   exitAlternateScreen,
   enableLineWrapping,
   disableLineWrapping,
-} from '@google/gemini-cli-core';
+} from 'gemini_cli_private_core';
 import process from 'node:process';
 import {
   cleanupTerminalOnExit,

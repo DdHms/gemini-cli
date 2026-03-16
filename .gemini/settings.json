@@ -1,10 +1,24 @@
 {
+  "security": {
+    "auth": {
+      "selectedType": "oauth-personal"
+    }
+  },
+  "hasSeenIdeIntegrationNudge": true,
+  "ide": {
+    "enabled": true
+  },
+  "general": {
+    "sessionRetention": {
+      "enabled": true,
+      "maxAge": "30d",
+      "warningAcknowledged": true
+    },
+    "devtools": true
+  },
   "experimental": {
     "plan": true,
     "extensionReloading": true,
     "modelSteering": true
-  },
-  "general": {
-    "devtools": true
   }
 }
