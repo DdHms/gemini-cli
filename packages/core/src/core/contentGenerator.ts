@@ -25,6 +25,7 @@ import { parseCustomHeaders } from '../utils/customHeaderUtils.js';
 import { RecordingContentGenerator } from './recordingContentGenerator.js';
 import { getVersion, resolveModel } from '../../index.js';
 import type { LlmRole } from '../telemetry/llmRole.js';
+import { SanitizingContentGenerator } from './sanitizingContentGenerator.js';
 
 /**
  * Interface abstracting the core functionalities for generating content and counting tokens.
@@ -150,7 +151,7 @@ export async function createContentGenerator(
   gcConfig: Config,
   sessionId?: string,
 ): Promise<ContentGenerator> {
-  const generator = await (async () => {
+  const generator: ContentGenerator = await (async () => {
     if (gcConfig.fakeResponses) {
       const fakeGenerator = await FakeContentGenerator.fromFile(
         gcConfig.fakeResponses,
@@ -229,9 +230,14 @@ export async function createContentGenerator(
     );
   })();
 
+  let finalGenerator: ContentGenerator = generator;
+
   if (gcConfig.recordResponses) {
-    return new RecordingContentGenerator(generator, gcConfig.recordResponses);
+    finalGenerator = new RecordingContentGenerator(
+      finalGenerator,
+      gcConfig.recordResponses,
+    );
   }
 
-  return generator;
+  return new SanitizingContentGenerator(finalGenerator);
 }
