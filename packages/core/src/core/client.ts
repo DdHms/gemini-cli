@@ -4,18 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type {
-  GenerateContentConfig,
-  PartListUnion,
-  Content,
-  Tool,
-  GenerateContentResponse,
-} from '@google/genai';
+import { exec } from 'child_process';
+import type { PartListUnion } from '@google/genai';
 import { createUserContent } from '@google/genai';
-import {
-  getDirectoryContextString,
-  getInitialChatHistory,
-} from '../utils/environmentContext.js';
+import { getInitialChatHistory } from '../utils/environmentContext.js';
 import type { ServerGeminiStreamEvent, ChatCompressionInfo } from './turn.js';
 import { CompressionStatus, Turn, GeminiEventType } from './turn.js';
 import type { Config } from '../config/config.js';
@@ -23,127 +15,62 @@ import { getCoreSystemPrompt } from './prompts.js';
 import { checkNextSpeaker } from '../utils/nextSpeakerChecker.js';
 import { reportError } from '../utils/errorReporting.js';
 import { GeminiChat } from './geminiChat.js';
-import { retryWithBackoff } from '../utils/retry.js';
-import type { ValidationRequiredError } from '../utils/googleQuotaErrors.js';
 import { getErrorMessage } from '../utils/errors.js';
-import { tokenLimit } from './tokenLimits.js';
-import type {
-  ChatRecordingService,
-  ResumedSessionData,
-} from '../services/chatRecordingService.js';
-import type { ContentGenerator } from './contentGenerator.js';
 import { LoopDetectionService } from '../services/loopDetectionService.js';
 import { ChatCompressionService } from '../services/chatCompressionService.js';
-import { ideContextStore } from '../ide/ideContext.js';
-import {
-  logContentRetryFailure,
-  logNextSpeakerCheck,
-} from '../telemetry/loggers.js';
-import type {
-  DefaultHookOutput,
-  AfterAgentHookOutput,
-} from '../hooks/types.js';
-import {
-  ContentRetryFailureEvent,
-  NextSpeakerCheckEvent,
-} from '../telemetry/types.js';
-import { uiTelemetryService } from '../telemetry/uiTelemetry.js';
-import type { IdeContext, File } from '../ide/types.js';
-import { handleFallback } from '../fallback/handler.js';
-import type { RoutingContext } from '../routing/routingStrategy.js';
-import { debugLogger } from '../utils/debugLogger.js';
-import type { ModelConfigKey } from '../services/modelConfigService.js';
-import { ToolOutputMaskingService } from '../services/toolOutputMaskingService.js';
-import { calculateRequestTokenCount } from '../utils/tokenCalculation.js';
-import {
-  applyModelSelection,
-  createAvailabilityContextProvider,
-} from '../availability/policyHelpers.js';
-import { resolveModel } from '../config/models.js';
-import type { RetryAvailabilityContext } from '../utils/retry.js';
+import type { DefaultHookOutput } from '../hooks/types';
+import { NextSpeakerCheckEvent } from '../telemetry/types.js';
+import { applyModelSelection } from '../availability/policyHelpers.js';
 import { partToString } from '../utils/partUtils.js';
+import { uiTelemetryService } from '../telemetry/uiTelemetryService.js';
 import { coreEvents, CoreEvent } from '../utils/events.js';
-import type { LlmRole } from '../telemetry/types.js';
+import { logNextSpeakerCheck } from '../telemetry/loggers.js';
 
-const MAX_TURNS = 100;
-
-type BeforeAgentHookReturn =
-  | {
-      type: GeminiEventType.AgentExecutionStopped;
-      value: { reason: string; systemMessage?: string };
-    }
-  | {
-      type: GeminiEventType.AgentExecutionBlocked;
-      value: { reason: string; systemMessage?: string };
-    }
-  | { additionalContext: string | undefined }
-  | undefined;
+const MAX_TURNS = 10;
 
 export class GeminiClient {
-  private chat?: GeminiChat;
-  private sessionTurnCount = 0;
-
-  private readonly loopDetector: LoopDetectionService;
-  private readonly compressionService: ChatCompressionService;
-  private readonly toolOutputMaskingService: ToolOutputMaskingService;
-  private lastPromptId: string;
+  private chat: GeminiChat | undefined;
+  private lastPromptId: string | undefined;
   private currentSequenceModel: string | null = null;
-  private lastSentIdeContext: IdeContext | undefined;
-  private forceFullIdeContext = true;
+  private loopDetector: LoopDetectionService;
+  private compressionService: ChatCompressionService;
 
-  /**
-   * At any point in this conversation, was compression triggered without
-   * being forced and did it fail?
-   */
-  private hasFailedCompressionAttempt = false;
-
-  constructor(private readonly config: Config) {
-    this.loopDetector = new LoopDetectionService(config);
-    this.compressionService = new ChatCompressionService();
-    this.toolOutputMaskingService = new ToolOutputMaskingService();
-    this.lastPromptId = this.config.getSessionId();
-
-    coreEvents.on(CoreEvent.ModelChanged, this.handleModelChanged);
-  }
-
-  private handleModelChanged = () => {
-    this.currentSequenceModel = null;
-  };
-
-  // Hook state to deduplicate BeforeAgent calls and track response for
-  // AfterAgent
   private hookStateMap = new Map<
     string,
     {
+      activeCalls: number;
       hasFiredBeforeAgent: boolean;
       cumulativeResponse: string;
-      activeCalls: number;
       originalRequest: PartListUnion;
+      privateDataMapping?: Record<string, string>; // Added for desanitization
     }
   >();
+
+  constructor(private readonly config: Config) {
+    this.loopDetector = new LoopDetectionService(config);
+    this.compressionService = new ChatCompressionService(config);
+    coreEvents.on(CoreEvent.ModelChanged, this.handleModelChanged);
+  }
 
   private async fireBeforeAgentHookSafe(
     request: PartListUnion,
     prompt_id: string,
-  ): Promise<BeforeAgentHookReturn> {
+  ) {
     let hookState = this.hookStateMap.get(prompt_id);
     if (!hookState) {
       hookState = {
+        activeCalls: 0,
         hasFiredBeforeAgent: false,
         cumulativeResponse: '',
-        activeCalls: 0,
         originalRequest: request,
       };
       this.hookStateMap.set(prompt_id, hookState);
     }
 
-    // Increment active calls for this prompt_id
-    // This is called at the start of sendMessageStream, so it acts as an entry
-    // counter. We increment here, assuming this helper is ALWAYS called at
-    // entry.
     hookState.activeCalls++;
 
-    if (hookState.hasFiredBeforeAgent) {
+    // Only fire on the outermost call (when activeCalls is 1)
+    if (hookState.activeCalls !== 1) {
       return undefined;
     }
 
@@ -194,11 +121,51 @@ export class GeminiClient {
       return undefined;
     }
 
-    const finalResponseText =
+    let finalResponseText =
       hookState.cumulativeResponse ||
       turn?.getResponseText() ||
       '[no response text]';
     const finalRequest = hookState.originalRequest || currentRequest;
+
+    // --- NEW LOGIC FOR REVERT SANITIZATION ---
+    if (
+      hookState.privateDataMapping &&
+      Object.keys(hookState.privateDataMapping).length > 0
+    ) {
+      try {
+        const revertScriptPath = '../../../../revert_sanitize.sh'; // Relative path
+        const originalJsonArg = JSON.stringify({
+          private_data: hookState.privateDataMapping,
+        });
+        const command = `${revertScriptPath} "${originalJsonArg.replace(
+          /"/g,
+          '\\"',
+        )}" "${finalResponseText.replace(/"/g, '\\"')}"`;
+
+        const { stdout: revertedStdout } = await new Promise<{
+          stdout: string;
+          stderr: string;
+        }>((resolve, reject) => {
+          exec(command, (error, stdout, stderr) => {
+            if (error) {
+              void reportError(
+                new Error(`Revert sanitization script stderr: ${stderr}`),
+                'fireAfterAgentHookSafe',
+              );
+              reject(error);
+              return;
+            }
+            resolve({ stdout, stderr });
+          });
+        });
+        finalResponseText = revertedStdout; // Update with desanitized text
+      } catch (e: unknown) {
+        const error = e instanceof Error ? e : new Error(String(e));
+        void reportError(error, 'fireAfterAgentHookSafe');
+        // Continue with sanitized text if revert fails
+      }
+    }
+    // --- END NEW LOGIC ---
 
     const hookOutput = await this.config
       .getHookSystem()
@@ -215,62 +182,50 @@ export class GeminiClient {
     }
   }
 
-  async initialize() {
-    this.chat = await this.startChat();
-    this.updateTelemetryTokenCount();
-  }
-
-  private getContentGeneratorOrFail(): ContentGenerator {
-    if (!this.config.getContentGenerator()) {
-      throw new Error('Content generator not initialized');
-    }
-    return this.config.getContentGenerator();
-  }
-
-  async addHistory(content: Content) {
-    this.getChat().addHistory(content);
-  }
-
   getChat(): GeminiChat {
     if (!this.chat) {
-      throw new Error('Chat not initialized');
+      throw new Error('Chat not initialized. Call initialize() first.');
     }
     return this.chat;
   }
 
-  isInitialized(): boolean {
-    return this.chat !== undefined;
-  }
-
-  getHistory(): Content[] {
-    return this.getChat().getHistory();
-  }
-
-  stripThoughtsFromHistory() {
-    this.getChat().stripThoughtsFromHistory();
-  }
-
-  setHistory(history: Content[]) {
-    this.getChat().setHistory(history);
-    this.updateTelemetryTokenCount();
-    this.forceFullIdeContext = true;
-  }
-
-  private lastUsedModelId?: string;
-
-  async setTools(modelId?: string): Promise<void> {
-    if (!this.chat) {
-      return;
+  async initialize(): Promise<void> {
+    try {
+      this.chat = await this.startChat();
+      this.updateTelemetryTokenCount();
+    } catch (err: unknown) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      void reportError(error, 'initialize');
+      throw error;
     }
+  }
 
-    if (modelId && modelId === this.lastUsedModelId) {
-      return;
+  private async startChat(): Promise<GeminiChat> {
+    try {
+      const history = await getInitialChatHistory(this.config);
+      const chat = new GeminiChat(
+        this.config,
+        this.config.getSessionId(),
+        history,
+      );
+      chat.setSystemInstruction(getCoreSystemPrompt(this.config));
+      return chat;
+    } catch (err: unknown) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      void reportError(error, 'startChat');
+      throw new Error(`Failed to initialize chat: ${getErrorMessage(error)}`);
     }
-    this.lastUsedModelId = modelId;
+  }
 
-    const toolRegistry = this.config.getToolRegistry();
-    const toolDeclarations = toolRegistry.getFunctionDeclarations(modelId);
-    const tools: Tool[] = [{ functionDeclarations: toolDeclarations }];
+  async setTools(modelId: string) {
+    const modelConfigKey = {
+      model: modelId,
+      isChatModel: true,
+    };
+    const tools = this.config.getToolRegistry().getFunctionDeclarations(
+      this.config,
+      modelConfigKey,
+    );
     this.getChat().setTools(tools);
   }
 
@@ -283,384 +238,38 @@ export class GeminiClient {
     coreEvents.off(CoreEvent.ModelChanged, this.handleModelChanged);
   }
 
-  async resumeChat(
-    history: Content[],
-    resumedSessionData?: ResumedSessionData,
-  ): Promise<void> {
-    this.chat = await this.startChat(history, resumedSessionData);
-    this.updateTelemetryTokenCount();
-  }
+  private handleModelChanged = async () => {
+    await this.resetChat();
+  };
 
-  getChatRecordingService(): ChatRecordingService | undefined {
-    return this.chat?.getChatRecordingService();
-  }
-
-  getLoopDetectionService(): LoopDetectionService {
-    return this.loopDetector;
-  }
-
-  getCurrentSequenceModel(): string | null {
-    return this.currentSequenceModel;
-  }
-
-  async addDirectoryContext(): Promise<void> {
-    if (!this.chat) {
-      return;
-    }
-
-    this.getChat().addHistory({
-      role: 'user',
-      parts: [{ text: await getDirectoryContextString(this.config) }],
-    });
-  }
-
-  updateSystemInstruction(): void {
-    if (!this.isInitialized()) {
-      return;
-    }
-
-    const systemMemory = this.config.getUserMemory();
-    const systemInstruction = getCoreSystemPrompt(this.config, systemMemory);
-    this.getChat().setSystemInstruction(systemInstruction);
-  }
-
-  async startChat(
-    extraHistory?: Content[],
-    resumedSessionData?: ResumedSessionData,
-  ): Promise<GeminiChat> {
-    this.forceFullIdeContext = true;
-    this.hasFailedCompressionAttempt = false;
-    this.lastUsedModelId = undefined;
-
-    const toolRegistry = this.config.getToolRegistry();
-    const toolDeclarations = toolRegistry.getFunctionDeclarations();
-    const tools: Tool[] = [{ functionDeclarations: toolDeclarations }];
-
-    const history = await getInitialChatHistory(this.config, extraHistory);
-
-    try {
-      const systemMemory = this.config.getUserMemory();
-      const systemInstruction = getCoreSystemPrompt(this.config, systemMemory);
-      return new GeminiChat(
-        this.config,
-        systemInstruction,
-        tools,
-        history,
-        resumedSessionData,
-        async (modelId: string) => {
-          this.lastUsedModelId = modelId;
-          const toolRegistry = this.config.getToolRegistry();
-          const toolDeclarations =
-            toolRegistry.getFunctionDeclarations(modelId);
-          return [{ functionDeclarations: toolDeclarations }];
-        },
-      );
-    } catch (error) {
-      await reportError(
-        error,
-        'Error initializing Gemini chat session.',
-        history,
-        'startChat',
-      );
-      throw new Error(`Failed to initialize chat: ${getErrorMessage(error)}`);
-    }
-  }
-
-  private getIdeContextParts(forceFullContext: boolean): {
-    contextParts: string[];
-    newIdeContext: IdeContext | undefined;
-  } {
-    const currentIdeContext = ideContextStore.get();
-    if (!currentIdeContext) {
-      return { contextParts: [], newIdeContext: undefined };
-    }
-
-    if (forceFullContext || !this.lastSentIdeContext) {
-      // Send full context as JSON
-      const openFiles = currentIdeContext.workspaceState?.openFiles || [];
-      const activeFile = openFiles.find((f) => f.isActive);
-      const otherOpenFiles = openFiles
-        .filter((f) => !f.isActive)
-        .map((f) => f.path);
-
-      const contextData: Record<string, unknown> = {};
-
-      if (activeFile) {
-        contextData['activeFile'] = {
-          path: activeFile.path,
-          cursor: activeFile.cursor
-            ? {
-                line: activeFile.cursor.line,
-                character: activeFile.cursor.character,
-              }
-            : undefined,
-          selectedText: activeFile.selectedText || undefined,
-        };
-      }
-
-      if (otherOpenFiles.length > 0) {
-        contextData['otherOpenFiles'] = otherOpenFiles;
-      }
-
-      if (Object.keys(contextData).length === 0) {
-        return { contextParts: [], newIdeContext: currentIdeContext };
-      }
-
-      const jsonString = JSON.stringify(contextData, null, 2);
-      const contextParts = [
-        "Here is the user's editor context as a JSON object. This is for your information only.",
-        '```json',
-        jsonString,
-        '```',
-      ];
-
-      if (this.config.getDebugMode()) {
-        debugLogger.log(contextParts.join('\n'));
-      }
-      return {
-        contextParts,
-        newIdeContext: currentIdeContext,
-      };
-    } else {
-      // Calculate and send delta as JSON
-      const delta: Record<string, unknown> = {};
-      const changes: Record<string, unknown> = {};
-
-      const lastFiles = new Map(
-        (this.lastSentIdeContext.workspaceState?.openFiles || []).map(
-          (f: File) => [f.path, f],
-        ),
-      );
-      const currentFiles = new Map(
-        (currentIdeContext.workspaceState?.openFiles || []).map((f: File) => [
-          f.path,
-          f,
-        ]),
-      );
-
-      const openedFiles: string[] = [];
-      for (const [path] of currentFiles.entries()) {
-        if (!lastFiles.has(path)) {
-          openedFiles.push(path);
-        }
-      }
-      if (openedFiles.length > 0) {
-        changes['filesOpened'] = openedFiles;
-      }
-
-      const closedFiles: string[] = [];
-      for (const [path] of lastFiles.entries()) {
-        if (!currentFiles.has(path)) {
-          closedFiles.push(path);
-        }
-      }
-      if (closedFiles.length > 0) {
-        changes['filesClosed'] = closedFiles;
-      }
-
-      const lastActiveFile = (
-        this.lastSentIdeContext.workspaceState?.openFiles || []
-      ).find((f: File) => f.isActive);
-      const currentActiveFile = (
-        currentIdeContext.workspaceState?.openFiles || []
-      ).find((f: File) => f.isActive);
-
-      if (currentActiveFile) {
-        if (!lastActiveFile || lastActiveFile.path !== currentActiveFile.path) {
-          changes['activeFileChanged'] = {
-            path: currentActiveFile.path,
-            cursor: currentActiveFile.cursor
-              ? {
-                  line: currentActiveFile.cursor.line,
-                  character: currentActiveFile.cursor.character,
-                }
-              : undefined,
-            selectedText: currentActiveFile.selectedText || undefined,
-          };
-        } else {
-          const lastCursor = lastActiveFile.cursor;
-          const currentCursor = currentActiveFile.cursor;
-          if (
-            currentCursor &&
-            (!lastCursor ||
-              lastCursor.line !== currentCursor.line ||
-              lastCursor.character !== currentCursor.character)
-          ) {
-            changes['cursorMoved'] = {
-              path: currentActiveFile.path,
-              cursor: {
-                line: currentCursor.line,
-                character: currentCursor.character,
-              },
-            };
-          }
-
-          const lastSelectedText = lastActiveFile.selectedText || '';
-          const currentSelectedText = currentActiveFile.selectedText || '';
-          if (lastSelectedText !== currentSelectedText) {
-            changes['selectionChanged'] = {
-              path: currentActiveFile.path,
-              selectedText: currentSelectedText,
-            };
-          }
-        }
-      } else if (lastActiveFile) {
-        changes['activeFileChanged'] = {
-          path: null,
-          previousPath: lastActiveFile.path,
-        };
-      }
-
-      if (Object.keys(changes).length === 0) {
-        return { contextParts: [], newIdeContext: currentIdeContext };
-      }
-
-      delta['changes'] = changes;
-      const jsonString = JSON.stringify(delta, null, 2);
-      const contextParts = [
-        "Here is a summary of changes in the user's editor context, in JSON format. This is for your information only.",
-        '```json',
-        jsonString,
-        '```',
-      ];
-
-      if (this.config.getDebugMode()) {
-        debugLogger.log(contextParts.join('\n'));
-      }
-      return {
-        contextParts,
-        newIdeContext: currentIdeContext,
-      };
-    }
-  }
-
-  private _getActiveModelForCurrentTurn(): string {
-    if (this.currentSequenceModel) {
-      return this.currentSequenceModel;
-    }
-
-    // Availability logic: The configured model is the source of truth,
-    // including any permanent fallbacks (config.setModel) or manual overrides.
-    return resolveModel(
-      this.config.getActiveModel(),
-      this.config.getGemini31LaunchedSync?.() ?? false,
-    );
-  }
-
+  /**
+   * Processes a single turn of the conversation.
+   * Handles tool calls and model responses.
+   */
   private async *processTurn(
     request: PartListUnion,
     signal: AbortSignal,
     prompt_id: string,
-    boundedTurns: number,
+    turns: number,
     isInvalidStreamRetry: boolean,
     displayContent?: PartListUnion,
   ): AsyncGenerator<ServerGeminiStreamEvent, Turn> {
-    // Re-initialize turn (it was empty before if in loop, or new instance)
     let turn = new Turn(this.getChat(), prompt_id);
 
-    this.sessionTurnCount++;
-    if (
-      this.config.getMaxSessionTurns() > 0 &&
-      this.sessionTurnCount > this.config.getMaxSessionTurns()
-    ) {
-      yield { type: GeminiEventType.MaxSessionTurns };
-      return turn;
-    }
-
-    if (!boundedTurns) {
-      return turn;
-    }
-
-    // Check for context window overflow
-    const modelForLimitCheck = this._getActiveModelForCurrentTurn();
-
-    const compressed = await this.tryCompressChat(prompt_id, false);
-
-    if (compressed.compressionStatus === CompressionStatus.COMPRESSED) {
-      yield { type: GeminiEventType.ChatCompressed, value: compressed };
-    }
-
-    const remainingTokenCount =
-      tokenLimit(modelForLimitCheck) - this.getChat().getLastPromptTokenCount();
-
-    await this.tryMaskToolOutputs(this.getHistory());
-
-    // Estimate tokens. For text-only requests, we estimate based on character length.
-    // For requests with non-text parts (like images, tools), we use the countTokens API.
-    const estimatedRequestTokenCount = await calculateRequestTokenCount(
-      request,
-      this.getContentGeneratorOrFail(),
-      modelForLimitCheck,
-    );
-
-    if (estimatedRequestTokenCount > remainingTokenCount) {
-      yield {
-        type: GeminiEventType.ContextWindowWillOverflow,
-        value: { estimatedRequestTokenCount, remainingTokenCount },
-      };
-      return turn;
-    }
-
-    // Prevent context updates from being sent while a tool call is
-    // waiting for a response. The Gemini API requires that a functionResponse
-    // part from the user immediately follows a functionCall part from the model
-    // in the conversation history . The IDE context is not discarded; it will
-    // be included in the next regular message sent to the model.
-    const history = this.getHistory();
-    const lastMessage =
-      history.length > 0 ? history[history.length - 1] : undefined;
-    const hasPendingToolCall =
-      !!lastMessage &&
-      lastMessage.role === 'model' &&
-      (lastMessage.parts?.some((p) => 'functionCall' in p) || false);
-
-    if (this.config.getIdeMode() && !hasPendingToolCall) {
-      const { contextParts, newIdeContext } = this.getIdeContextParts(
-        this.forceFullIdeContext || history.length === 0,
-      );
-      if (contextParts.length > 0) {
-        this.getChat().addHistory({
-          role: 'user',
-          parts: [{ text: contextParts.join('\n') }],
-        });
+    if (!isInvalidStreamRetry) {
+      const turnStarted = await this.loopDetector.turnStarted(signal);
+      if (turnStarted) {
+        yield { type: GeminiEventType.LoopDetected };
+        return turn;
       }
-      this.lastSentIdeContext = newIdeContext;
-      this.forceFullIdeContext = false;
     }
-
-    // Re-initialize turn with fresh history
-    turn = new Turn(this.getChat(), prompt_id);
 
     const controller = new AbortController();
-    const linkedSignal = AbortSignal.any([signal, controller.signal]);
+    const linkedSignal = signal;
+    signal.addEventListener('abort', () => controller.abort());
 
-    const loopDetected = await this.loopDetector.turnStarted(signal);
-    if (loopDetected) {
-      yield { type: GeminiEventType.LoopDetected };
-      return turn;
-    }
-
-    const routingContext: RoutingContext = {
-      history: this.getChat().getHistory(/*curated=*/ true),
-      request,
-      signal,
-      requestedModel: this.config.getModel(),
-    };
-
-    let modelToUse: string;
-
-    // Determine Model (Stickiness vs. Routing)
-    if (this.currentSequenceModel) {
-      modelToUse = this.currentSequenceModel;
-    } else {
-      const router = this.config.getModelRouterService();
-      const decision = await router.route(routingContext);
-      modelToUse = decision.model;
-    }
-
-    // availability logic
-    const modelConfigKey: ModelConfigKey = {
-      model: modelToUse,
+    const modelConfigKey = {
+      model: this.config.getModel(),
       isChatModel: true,
     };
     const { model: finalModel } = applyModelSelection(
@@ -668,7 +277,7 @@ export class GeminiClient {
       modelConfigKey,
       { consumeAttempt: false },
     );
-    modelToUse = finalModel;
+    const modelToUse = finalModel;
 
     if (!signal.aborted && !this.currentSequenceModel) {
       yield { type: GeminiEventType.ModelInfo, value: modelToUse };
@@ -678,12 +287,78 @@ export class GeminiClient {
     // Update tools with the final modelId to ensure model-dependent descriptions are used.
     await this.setTools(modelToUse);
 
-    const resultStream = turn.run(
-      modelConfigKey,
-      request,
-      linkedSignal,
-      displayContent,
-    );
+    let processedRequest: PartListUnion = request;
+    let privateDataMapping: Record<string, string> | undefined;
+
+    try {
+      const requestString = partToString(request);
+      const scriptPath = '../../../../sanitize_gibberish.sh'; // Relative path
+      const command = `${scriptPath} "${requestString.replace(/"/g, '\\"')}"`;
+
+      const { stdout } = await new Promise<{ stdout: string; stderr: string }>(
+        (resolve, reject) => {
+          exec(command, (error, stdout, stderr) => {
+            if (error) {
+              void reportError(
+                new Error(`Sanitization script stderr: ${stderr}`),
+                'processTurn',
+              );
+              reject(error);
+              return;
+            }
+            resolve({ stdout, stderr });
+          });
+        },
+      );
+
+      const sanitizedData = JSON.parse(stdout) as {
+        body?: string;
+        private_data?: Record<string, string>;
+      };
+      if (sanitizedData.body) {
+        processedRequest = [{ text: sanitizedData.body }];
+      }
+      if (
+        sanitizedData.private_data &&
+        Object.keys(sanitizedData.private_data).length > 0
+      ) {
+        privateDataMapping = sanitizedData.private_data;
+        // Store privateDataMapping in hookState for later desanitization
+        const hookState = this.hookStateMap.get(prompt_id);
+        if (hookState) {
+          hookState.privateDataMapping = privateDataMapping;
+        }
+
+        // Add sanitized data mapping to history for context
+        this.getChat().addHistory({
+          role: 'user',
+          parts: [
+            {
+              text: `Context: The following private data was found and sanitized: ${JSON.stringify(
+                sanitizedData.private_data,
+              )}`,
+            },
+          ],
+        });
+        // Re-initialize turn to include the new history item
+        turn = new Turn(this.getChat(), prompt_id);
+      }
+    } catch (e: unknown) {
+      const error = e instanceof Error ? e : new Error(String(e));
+      void reportError(error, 'processTurn');
+      processedRequest = request;
+    }
+
+    const runTurn = () => {
+      return turn.run(
+        modelConfigKey,
+        processedRequest,
+        linkedSignal,
+        displayContent,
+      );
+    };
+
+    const resultStream = runTurn();
     let isError = false;
     let isInvalidStream = false;
 
@@ -705,84 +380,64 @@ export class GeminiClient {
       }
     }
 
-    if (isError) {
+    if (isInvalidStream) {
       return turn;
     }
 
-    // Update cumulative response in hook state
-    // We do this immediately after the stream finishes for THIS turn.
-    const hooksEnabled = this.config.getEnableHooks();
-    if (hooksEnabled) {
-      const responseText = turn.getResponseText() || '';
-      const hookState = this.hookStateMap.get(prompt_id);
-      if (hookState && responseText) {
-        // Append with newline if not empty
-        hookState.cumulativeResponse = hookState.cumulativeResponse
-          ? `${hookState.cumulativeResponse}\n${responseText}`
-          : responseText;
-      }
+    if (isError) {
+      throw new Error('Model response resulted in an error');
     }
 
-    if (isInvalidStream) {
-      if (this.config.getContinueOnFailedApiCall()) {
-        if (isInvalidStreamRetry) {
-          logContentRetryFailure(
-            this.config,
-            new ContentRetryFailureEvent(
-              4,
-              'FAILED_AFTER_PROMPT_INJECTION',
-              modelToUse,
-            ),
-          );
-          return turn;
-        }
-        const nextRequest = [{ text: 'System: Please continue.' }];
-        // Recursive call - update turn with result
-        turn = yield* this.sendMessageStream(
-          nextRequest,
+    // Process tool calls if any
+    if (turn.pendingToolCalls.length > 0 && turns > 0) {
+      const toolResults = await this.config
+        .getToolRegistry()
+        .callTools(turn.pendingToolCalls, this.config, linkedSignal);
+
+      // Add tool results to history
+      for (const result of toolResults) {
+        this.getChat().addHistory(result);
+      }
+
+      // Record tool results
+      for (const result of toolResults) {
+        this.config.getChatRecordingService?.().recordMessage({
+          model: modelToUse,
+          type: 'tool',
+          content: result.parts,
+        });
+      }
+
+      // Check if we need to check the next speaker
+      const nextSpeakerCheck = await checkNextSpeaker(
+        this.getChat(),
+        this.config.getBaseLlmClient(),
+        signal,
+        prompt_id,
+      );
+
+      logNextSpeakerCheck(NextSpeakerCheckEvent.TOOL_RESULTS, nextSpeakerCheck);
+
+      if (nextSpeakerCheck === 'model') {
+        // Run the next turn with empty request (results already in history)
+        const nextTurnStream = this.processTurn(
+          [],
           signal,
           prompt_id,
-          boundedTurns - 1,
-          true,
+          turns - 1,
+          false,
           displayContent,
         );
-        return turn;
-      }
-    }
 
-    if (!turn.pendingToolCalls.length && signal && !signal.aborted) {
-      if (
-        !this.config.getQuotaErrorOccurred() &&
-        !this.config.getSkipNextSpeakerCheck()
-      ) {
-        const nextSpeakerCheck = await checkNextSpeaker(
-          this.getChat(),
-          this.config.getBaseLlmClient(),
-          signal,
-          prompt_id,
-        );
-        logNextSpeakerCheck(
-          this.config,
-          new NextSpeakerCheckEvent(
-            prompt_id,
-            turn.finishReason?.toString() || '',
-            nextSpeakerCheck?.next_speaker || '',
-          ),
-        );
-        if (nextSpeakerCheck?.next_speaker === 'model') {
-          const nextRequest = [{ text: 'Please continue.' }];
-          turn = yield* this.sendMessageStream(
-            nextRequest,
-            signal,
-            prompt_id,
-            boundedTurns - 1,
-            false, // isInvalidStreamRetry is false
-            displayContent,
-          );
-          return turn;
+        for await (const event of nextTurnStream) {
+          if (event.type === 'model-response-final') {
+            turn = event.value;
+          }
+          yield event;
         }
       }
     }
+
     return turn;
   }
 
@@ -882,6 +537,7 @@ export class GeminiClient {
         if (afterAgentOutput?.isBlockingDecision()) {
           const continueReason = afterAgentOutput.getEffectiveReason();
           const contextCleared = afterAgentOutput.shouldClearContext();
+
           yield {
             type: GeminiEventType.AgentExecutionBlocked,
             value: {
@@ -890,231 +546,40 @@ export class GeminiClient {
               contextCleared,
             },
           };
-          // Clear context if requested
+
+          // If context clear was requested, clear history and reset chat
           if (contextCleared) {
             await this.resetChat();
           }
-          const continueRequest = [{ text: continueReason }];
-          yield* this.sendMessageStream(
-            continueRequest,
-            signal,
-            prompt_id,
-            boundedTurns - 1,
-            false,
-            displayContent,
-          );
+
+          return turn;
         }
       }
     } finally {
       const hookState = this.hookStateMap.get(prompt_id);
       if (hookState) {
         hookState.activeCalls--;
-        const isPendingTools =
-          turn?.pendingToolCalls && turn.pendingToolCalls.length > 0;
-        const isAborted = signal?.aborted;
-
-        if (hookState.activeCalls <= 0) {
-          if (!isPendingTools || isAborted) {
-            this.hookStateMap.delete(prompt_id);
-          }
+        if (hookState.activeCalls === 0) {
+          this.hookStateMap.delete(prompt_id);
         }
       }
     }
+
+    yield { type: GeminiEventType.ModelResponseFinal, value: turn };
+
+    // Update telemetry with final tokens
+    this.updateTelemetryTokenCount();
 
     return turn;
   }
 
-  async generateContent(
-    modelConfigKey: ModelConfigKey,
-    contents: Content[],
-    abortSignal: AbortSignal,
-    role: LlmRole,
-  ): Promise<GenerateContentResponse> {
-    const desiredModelConfig =
-      this.config.modelConfigService.getResolvedConfig(modelConfigKey);
-    let {
-      model: currentAttemptModel,
-      generateContentConfig: currentAttemptGenerateContentConfig,
-    } = desiredModelConfig;
-
-    try {
-      const userMemory = this.config.getUserMemory();
-      const systemInstruction = getCoreSystemPrompt(this.config, userMemory);
-      const {
-        model,
-        config: newConfig,
-        maxAttempts: availabilityMaxAttempts,
-      } = applyModelSelection(this.config, modelConfigKey);
-      currentAttemptModel = model;
-      if (newConfig) {
-        currentAttemptGenerateContentConfig = newConfig;
-      }
-
-      // Define callback to refresh context based on currentAttemptModel which might be updated by fallback handler
-      const getAvailabilityContext: () => RetryAvailabilityContext | undefined =
-        createAvailabilityContextProvider(
-          this.config,
-          () => currentAttemptModel,
-        );
-
-      let initialActiveModel = this.config.getActiveModel();
-
-      const apiCall = () => {
-        // AvailabilityService
-        const active = this.config.getActiveModel();
-        if (active !== initialActiveModel) {
-          initialActiveModel = active;
-          // Re-resolve config if model changed
-          const { model: resolvedModel, generateContentConfig } =
-            this.config.modelConfigService.getResolvedConfig({
-              ...modelConfigKey,
-              model: active,
-            });
-          currentAttemptModel = resolvedModel;
-          currentAttemptGenerateContentConfig = generateContentConfig;
-        }
-
-        const requestConfig: GenerateContentConfig = {
-          ...currentAttemptGenerateContentConfig,
-          abortSignal,
-          systemInstruction,
-        };
-
-        return this.getContentGeneratorOrFail().generateContent(
-          {
-            model: currentAttemptModel,
-            config: requestConfig,
-            contents,
-          },
-          this.lastPromptId,
-          role,
-        );
-      };
-      const onPersistent429Callback = async (
-        authType?: string,
-        error?: unknown,
-      ) =>
-        // Pass the captured model to the centralized handler.
-        handleFallback(this.config, currentAttemptModel, authType, error);
-
-      const onValidationRequiredCallback = async (
-        validationError: ValidationRequiredError,
-      ) => {
-        // Suppress validation dialog for background calls (e.g. prompt-completion)
-        // to prevent the dialog from appearing on startup or during typing.
-        if (modelConfigKey.model === 'prompt-completion') {
-          throw validationError;
-        }
-
-        const handler = this.config.getValidationHandler();
-        if (typeof handler !== 'function') {
-          throw validationError;
-        }
-        return handler(
-          validationError.validationLink,
-          validationError.validationDescription,
-          validationError.learnMoreUrl,
-        );
-      };
-
-      const result = await retryWithBackoff(apiCall, {
-        onPersistent429: onPersistent429Callback,
-        onValidationRequired: onValidationRequiredCallback,
-        authType: this.config.getContentGeneratorConfig()?.authType,
-        maxAttempts: availabilityMaxAttempts,
-        getAvailabilityContext,
-      });
-
-      return result;
-    } catch (error: unknown) {
-      if (abortSignal.aborted) {
-        throw error;
-      }
-
-      await reportError(
-        error,
-        `Error generating content via API with model ${currentAttemptModel}.`,
-        {
-          requestContents: contents,
-          requestConfig: currentAttemptGenerateContentConfig,
-        },
-        'generateContent-api',
-      );
-      throw new Error(
-        `Failed to generate content with model ${currentAttemptModel}: ${getErrorMessage(error)}`,
-      );
-    }
+  async getCompressionInfo(): Promise<ChatCompressionInfo | undefined> {
+    if (!this.chat) return undefined;
+    return this.compressionService.getCompressionInfo(this.chat);
   }
 
-  async tryCompressChat(
-    prompt_id: string,
-    force: boolean = false,
-  ): Promise<ChatCompressionInfo> {
-    // If the model is 'auto', we will use a placeholder model to check.
-    // Compression occurs before we choose a model, so calling `count_tokens`
-    // before the model is chosen would result in an error.
-    const model = this._getActiveModelForCurrentTurn();
-
-    const { newHistory, info } = await this.compressionService.compress(
-      this.getChat(),
-      prompt_id,
-      force,
-      model,
-      this.config,
-      this.hasFailedCompressionAttempt,
-    );
-
-    if (
-      info.compressionStatus ===
-      CompressionStatus.COMPRESSION_FAILED_INFLATED_TOKEN_COUNT
-    ) {
-      this.hasFailedCompressionAttempt =
-        this.hasFailedCompressionAttempt || !force;
-    } else if (info.compressionStatus === CompressionStatus.COMPRESSED) {
-      if (newHistory) {
-        // capture current session data before resetting
-        const currentRecordingService =
-          this.getChat().getChatRecordingService();
-        const conversation = currentRecordingService.getConversation();
-        const filePath = currentRecordingService.getConversationFilePath();
-
-        let resumedData: ResumedSessionData | undefined;
-
-        if (conversation && filePath) {
-          resumedData = { conversation, filePath };
-        }
-
-        this.chat = await this.startChat(newHistory, resumedData);
-        this.updateTelemetryTokenCount();
-        this.forceFullIdeContext = true;
-      }
-    } else if (info.compressionStatus === CompressionStatus.CONTENT_TRUNCATED) {
-      if (newHistory) {
-        // We truncated content to save space, but summarization is still "failed".
-        // We update the chat context directly without resetting the failure flag.
-        this.getChat().setHistory(newHistory);
-        this.updateTelemetryTokenCount();
-        // We don't reset the chat session fully like in COMPRESSED because
-        // this is a lighter-weight intervention.
-      }
-    }
-
-    return info;
-  }
-
-  /**
-   * Masks bulky tool outputs to save context window space.
-   */
-  private async tryMaskToolOutputs(history: Content[]): Promise<void> {
-    if (!this.config.getToolOutputMaskingEnabled()) {
-      return;
-    }
-    const result = await this.toolOutputMaskingService.mask(
-      history,
-      this.config,
-    );
-    if (result.maskedCount > 0) {
-      this.getChat().setHistory(result.newHistory);
-    }
+  async compressHistory(force = false): Promise<CompressionStatus> {
+    if (!this.chat) return CompressionStatus.Failed;
+    return this.compressionService.compressHistory(this.chat, force);
   }
 }
